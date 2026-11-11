@@ -1,0 +1,59 @@
+# Motion Studio Pro X's installers: MotionStudioProX-Setup.exe (Windows, per user, no admin) and MotionStudioProX.dmg
+# (Mac, universal, ad-hoc signed). Built by .github/workflows/build.yml on a desktop-v* tag; locally with
+# `npm run dist:win` / `npm run dist:mac`. The installer is only the window and the wizard: the studio itself
+# (studio/, styles/, the runtime) downloads into the folder the member picks, never into this app.
+
+appId: io.vidlift.motionstudio
+productName: Motion Studio Pro X
+copyright: Copyright © YTA Insiders
+
+directories:
+  buildResources: build
+  output: release
+
+files:
+  - main.cjs
+  - dist/**
+  - "!dist/**/*.map"
+  - "!dist/main/*.test.js"
+  - package.json
+  - icons/**
+
+icon: icons/app.png
+asar: true
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+
+nsis:
+  # A folder page with %LOCALAPPDATA%\Programs\Motion Studio Pro X filled in; per user, so no admin prompt.
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  perMachine: false
+  artifactName: MotionStudioProX-Setup.${ext}
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Motion Studio Pro X
+  runAfterFinish: true
+  # The shell's own small files stay; the studio's folder (studio/, runtime/, user/) is never inside the app's.
+  deleteAppDataOnUninstall: false
+
+mac:
+  target:
+    - target: dmg
+      arch:
+        - universal
+  category: public.app-category.video
+  icon: icons/app.png
+  # No Developer ID: "-" ad-hoc signs the .app, which Apple Silicon needs to run it at all. Members open it once with
+  # System Settings > Privacy & Security > Open Anyway.
+  identity: "-"
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  notarize: false
+
+dmg:
+  artifactName: MotionStudioProX.${ext}

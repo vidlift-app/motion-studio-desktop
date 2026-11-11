@@ -1,0 +1,36 @@
+{
+  "name": "motion-studio-pro-x-desktop",
+  "productName": "Motion Studio Pro X",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Motion Studio Pro X's desktop app: its window, tray and install wizard.",
+  "author": "YTA Insiders",
+  "main": "main.cjs",
+  "scripts": {
+    "constants": "node scripts/constants.mjs",
+    "build:main": "tsc -p tsconfig.main.json",
+    "build:renderer": "vite build",
+    "build": "npm run constants && npm run build:main && npm run build:renderer",
+    "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.renderer.json --noEmit",
+    "test": "node --test \"dist/main/*.test.js\"",
+    "start": "electron .",
+    "start:install": "npm run build && node scripts/install-mode.mjs",
+    "dist:win": "npm run build && electron-builder --win --publish never",
+    "dist:mac": "npm run build && electron-builder --mac --publish never"
+  },
+  "dependencies": {
+    "extract-zip": "^2.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.1",
+    "@types/react-dom": "^19.0.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "electron": "45.2.1",
+    "electron-builder": "^26.0.12",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.3"
+  }
+}

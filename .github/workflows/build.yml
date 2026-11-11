@@ -1,0 +1,49 @@
+# Builds MotionStudioProX-Setup.exe and MotionStudioProX.dmg when a desktop-v* tag is pushed, and puts them on that
+# tag's release in the public installer repo (vidlift-app/motion-studio-desktop). The links members get:
+#   https://github.com/vidlift-app/motion-studio-desktop/releases/latest/download/MotionStudioProX-Setup.exe
+#   https://github.com/vidlift-app/motion-studio-desktop/releases/latest/download/MotionStudioProX.dmg
+
+name: Build installers
+
+on:
+  push:
+    tags:
+      - "desktop-v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            dist: dist:win
+            file: release/MotionStudioProX-Setup.exe
+          - os: macos-latest
+            dist: dist:mac
+            file: release/MotionStudioProX.dmg
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - run: npm run ${{ matrix.dist }}
+      - name: Upload to the tag's release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # A pre-release until the owner lists it on Stable, so releases/latest only serves Stable's installers.
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --title "Motion Studio Pro X desktop ${tag#desktop-v}" --notes "" --prerelease || true
+          fi
+          gh release upload "$tag" "${{ matrix.file }}" --repo "$GITHUB_REPOSITORY" --clobber
