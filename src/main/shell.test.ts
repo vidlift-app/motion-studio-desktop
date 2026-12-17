@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { parseLine, layout, bootCommand } from "./boot";
-import { forInstall, latest, newer, verifyEd25519, sha256File, type Catalog } from "./catalog";
+import { channelFor, forInstall, inviteId, latest, newer, verifyEd25519, sha256File, type Catalog } from "./catalog";
 import { candidates } from "./claude";
 import { normalizeKey } from "./key";
 import { readSigned } from "./license";
@@ -109,4 +109,21 @@ test("a file's SHA-256", async () => {
   const f = path.join(dir, "a.txt");
   writeFileSync(f, "abc");
   assert.equal(await sha256File(f), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+});
+
+
+test("Beta is by invitation: only an invited login installs and follows Beta", () => {
+  const e = (version: string) => ({ version, file: `${version}.zip`, asset: "a", sha256: "x" });
+  const betaOnly: Catalog = { channels: { beta: { core: e("2026.12.18") }, stable: {} }, beta_invites: [inviteId("Tester")] };
+  assert.equal(inviteId("tester"), inviteId(" TESTER "));
+  assert.equal(channelFor(betaOnly, "tester", "stable"), "beta");
+  assert.equal(channelFor(betaOnly, "someone", "beta"), "stable");
+  assert.deepEqual(forInstall(betaOnly, "stable", "tester"), { entry: e("2026.12.18"), channel: "beta" });
+  assert.equal(forInstall(betaOnly, "beta", "someone"), null);  // not invited, nothing on Stable yet
+  const both: Catalog = { ...betaOnly, channels: { beta: { core: e("2026.12.18") }, stable: { core: e("2026.12.10") } } };
+  assert.deepEqual(forInstall(both, "beta", "someone"), { entry: e("2026.12.10"), channel: "stable" });
+  // A catalog without the list (an older one) keeps the member's choice
+  const old: Catalog = { channels: { beta: { core: e("2026.12.18") } } };
+  assert.equal(channelFor(old, "someone", "beta"), "beta");
+  assert.deepEqual(forInstall(old, "stable", "someone"), { entry: e("2026.12.18"), channel: "beta" });
 });

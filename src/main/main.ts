@@ -26,14 +26,14 @@ import { appendFileSync, existsSync, mkdirSync, promises as fs } from "node:fs";
 import path from "node:path";
 import { fetchCatalog, forInstall, NoAccess } from "./catalog";
 import * as claude from "./claude";
-import { COMMUNITY_URL, TEST_RELEASES } from "./constants";
+import { COMMUNITY_URL, DEFAULT_PLUGINS, TEST_RELEASES } from "./constants";
 import { devicePoll, deviceStart } from "./github";
 import { Installer, type Accounts } from "./install";
 import { normalizeKey } from "./key";
 import { activate, type Signed } from "./license";
 import * as state from "./state";
 import { Supervisor } from "./supervisor";
-import type { AccessCheck, DevicePoll, FolderCheck, InstallPlan, InstallProgress, ShellInfo, ShellStatus } from "../shared/types";
+import type { AccessCheck, DevicePoll, FolderCheck, InstallPlan, InstallProgress, PluginChoice, ShellInfo, ShellStatus } from "../shared/types";
 
 // --- before ready --------------------------------------------------------------------------------------------------
 
@@ -111,7 +111,7 @@ function chrome(extra: BrowserWindowConstructorOptions = {}): BrowserWindowConst
     autoHideMenuBar: true,
     titleBarStyle: "hidden",
     ...(process.platform === "darwin" ? {} : { titleBarOverlay: { color: "#00000000", symbolColor: "#cdd6d0", height: 46 } }),
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: PRELOAD },
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: PRELOAD, autoplayPolicy: 'no-user-gesture-required' },   // template previews play with sound on hover
     ...extra,
   };
 }
@@ -136,6 +136,7 @@ function createMain(): void {
   const saved = state.load().windowBounds;
   mainWin = new BrowserWindow(chrome({ width: saved?.width ?? 1600, height: saved?.height ?? 960, x: saved?.x, y: saved?.y, minWidth: 1100, minHeight: 700 }));
   guard(mainWin.webContents);
+  zoomKeys(mainWin.webContents);
   if (saved?.maximized) mainWin.maximize();
   // started at login: the tray only, until the member opens it
   if (!process.argv.includes("--hidden")) mainWin.once("ready-to-show", () => mainWin?.show());
@@ -154,6 +155,35 @@ function createMain(): void {
   // a studio page that fails to load (the server restarting) shows the start-up page until it answers again
   mainWin.webContents.on("did-fail-load", (_e, _code, _desc, url, isMain) => {
     if (isMain && studioUrl && url.startsWith(studioUrl)) void showWaiting();
+  });
+}
+
+// Zoom. Windows has no app menu, so nothing gave Ctrl + = - 0 their usual meaning: they are handled here, with Ctrl + the
+// mouse wheel, in the steps a browser uses. The level is remembered, and the studio page shows it for a moment
+// (studio/web/src/components/Zoom.jsx listens for the "mspx-zoom" event).
+const ZOOM_STEPS = [0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+
+function zoomKeys(wc: WebContents): void {
+  const apply = (factor: number) => {
+    wc.setZoomFactor(factor);
+    state.save({ zoom: factor });
+    void wc.executeJavaScript(`window.dispatchEvent(new CustomEvent("mspx-zoom", { detail: ${Math.round(factor * 100)} }))`).catch(() => {});
+  };
+  const step = (dir: 1 | -1) => {
+    const now = wc.getZoomFactor();
+    const next = dir > 0 ? ZOOM_STEPS.find((f) => f > now + 0.001) : [...ZOOM_STEPS].reverse().find((f) => f < now - 0.001);
+    apply(next ?? now);   // at the end of the range: show where it is
+  };
+  wc.on("before-input-event", (e, input) => {
+    if (input.type !== "keyDown" || !(input.control || input.meta) || input.alt) return;
+    if (input.key === "=" || input.key === "+") { e.preventDefault(); step(1); }
+    else if (input.key === "-" || input.key === "_") { e.preventDefault(); step(-1); }
+    else if (input.key === "0") { e.preventDefault(); apply(1); }
+  });
+  wc.on("zoom-changed", (_e, dir) => step(dir === "in" ? 1 : -1));
+  wc.on("did-finish-load", () => {
+    const z = state.load().zoom;
+    if (z && Math.abs(z - wc.getZoomFactor()) > 0.001) wc.setZoomFactor(z);
   });
 }
 
@@ -334,6 +364,20 @@ function handle(name: string, fn: (e: IpcMainInvokeEvent, ...args: any[]) => unk
 }
 
 function registerIpc(): void {
+  // the wizard's Plugins step: the catalog's plugins for the member's channel, else the studio's own list
+  handle("plugins", async (_e, channel: string): Promise<PluginChoice[]> => {
+    try {
+      const cat = await fetchCatalog(token);
+      const got = ((cat.channels?.[channel === "beta" ? "beta" : "stable"] ?? {}) as Record<string, any>).plugins as Record<string, any> | undefined;
+      if (got && Object.keys(got).length) {
+        const known = new Map(DEFAULT_PLUGINS.map((p) => [p.id, p]));
+        const ids = [...new Set([...DEFAULT_PLUGINS.map((p) => p.id), ...Object.keys(got)])];
+        return ids.map((id) => ({ id, name: got[id]?.name ?? known.get(id)?.name ?? id, line: got[id]?.line ?? known.get(id)?.line ?? "",
+                                  recommended: !!(got[id]?.recommended ?? known.get(id)?.recommended) }));
+      }
+    } catch { /* not signed in yet, or offline: the studio's own list */ }
+    return DEFAULT_PLUGINS;
+  });
   handle("info", (): ShellInfo => ({
     platform: process.platform as ShellInfo["platform"],
     arch: process.arch,
@@ -436,9 +480,10 @@ async function checkAccess(key: string | null): Promise<AccessCheck> {
   let releases: AccessCheck["releases"];
   try {
     // access is what this step checks: a Beta-only catalog (the first testers) counts, and the install follows Beta
-    const got = forInstall(await fetchCatalog(token), state.load().channel);
+    const got = forInstall(await fetchCatalog(token), state.load().channel, login);
     const entry = got?.entry;
-    releases = entry ? { ok: true, version: entry.version, name: String(entry.name ?? entry.version) + (got.channel === "beta" && state.load().channel !== "beta" ? " (Beta)" : "") } : { ok: false, message: "No release is published yet." };
+    releases = entry ? { ok: true, version: entry.version, name: String(entry.name ?? entry.version) + (got.channel === "beta" ? " (Beta)" : "") }
+      : { ok: false, message: "Motion Studio Pro X isn't out for every member yet: it's in Beta, for invited testers." };
   } catch (e) {
     releases = { ok: false, message: e instanceof NoAccess || e instanceof Error ? e.message : String(e) };
   }

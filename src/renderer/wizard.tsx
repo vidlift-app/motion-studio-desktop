@@ -1,10 +1,11 @@
-// The install wizard: Welcome -> Licence key -> GitHub -> Where to install -> Claude Code -> Install -> Done.
+// The install wizard: Welcome -> Licence key -> GitHub -> Where to install -> Claude Code -> Plugins -> Install -> Done.
 // Plain words for members; every step that can wait says so and can be skipped.
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import type { AccessCheck, ClaudeStatus, DeviceCode, FolderCheck, InstallProgress, ShellInfo } from "../shared/types";
+import type { AccessCheck, ClaudeStatus, DeviceCode, FolderCheck, InstallProgress, PluginChoice, ShellInfo } from "../shared/types";
 import mark from "./mark.png";
 import "./styles.css";
+import './scrollbars';
 
 const api = window.mspx;
 const STEPS = [
@@ -13,6 +14,7 @@ const STEPS = [
   ["github", "GitHub"],
   ["where", "Where to install"],
   ["claude", "Claude Code"],
+  ["plugins", "Plugins"],
   ["install", "Install"],
   ["done", "Done"],
 ] as const;
@@ -22,6 +24,7 @@ interface Plan {
   key: string | null;
   installDir: string;
   channel: "stable" | "beta";
+  plugins: string[] | null;
 }
 
 function Toggle({ on, onChange, label, hint }: { on: boolean; onChange: (v: boolean) => void; label: string; hint?: string }) {
@@ -201,8 +204,6 @@ function Where({ plan, setPlan, next, back }: { plan: Plan; setPlan: (p: Plan) =
         {check && (check.ok
           ? <span className={check.message ? "hint" : "okline"}>{check.freeGb !== null ? `${check.freeGb} GB free on this drive. ` : ""}{check.message ?? "Good to go."}</span>
           : <span className="err">{check.message}</span>)}
-        <Toggle on={plan.channel === "beta"} onChange={(v) => setPlan({ ...plan, channel: v ? "beta" : "stable" })}
-                label="Get updates early (Beta)" hint="Beta gets each new version a day or two before everyone else, for members who like to test. You can change this later in Settings › Updates." />
       </div>
       <div className="foot"><button className="btn ghost" onClick={back}>Back</button><div className="grow" /><button className="btn primary" onClick={next} disabled={!check?.ok}>Continue</button></div>
     </>
@@ -246,6 +247,29 @@ function Claude({ next, back }: { next: () => void; back: () => void }) {
   );
 }
 
+function Plugins({ plan, setPlan, next, back }: { plan: Plan; setPlan: (p: Plan) => void; next: () => void; back: () => void }) {
+  const [list, setList] = useState<PluginChoice[] | null>(null);
+  useEffect(() => {
+    void api.plugins(plan.channel).then((l) => {
+      setList(l);
+      if (!plan.plugins) setPlan({ ...plan, plugins: l.filter((p) => p.recommended).map((p) => p.id) });
+    });
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  const on = (id: string) => (plan.plugins ?? []).includes(id);
+  const flip = (id: string) => setPlan({ ...plan, plugins: on(id) ? (plan.plugins ?? []).filter((x) => x !== id) : [...(plan.plugins ?? []), id] });
+  return (
+    <>
+      <h1>Plugins</h1>
+      <p className="lede">Plugins are the tools Claude uses to make your videos: voices, music, sound effects, images and more. The ticked ones suit most members. You can add or remove any of them later in Settings › Plugins.</p>
+      <div className="body">
+        {!list && <div className="row"><span className="spin" /><small className="hint">Getting the list…</small></div>}
+        {list?.map((p) => <Toggle key={p.id} on={on(p.id)} onChange={() => flip(p.id)} label={p.name} hint={p.line} />)}
+      </div>
+      <div className="foot"><button className="btn ghost" onClick={back}>Back</button><div className="grow" /><button className="btn primary" onClick={next} disabled={!list}>Continue</button></div>
+    </>
+  );
+}
+
 function Install({ plan, next }: { plan: Plan; next: () => void }) {
   const [p, setP] = useState<InstallProgress | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -253,7 +277,7 @@ function Install({ plan, next }: { plan: Plan; next: () => void }) {
   const started = useRef(false);
   const run = () => {
     setErr(null);
-    api.install({ installDir: plan.installDir, channel: plan.channel, licenseKey: plan.key }).catch((e) => setErr(e instanceof Error ? e.message : String(e)));
+    api.install({ installDir: plan.installDir, channel: plan.channel, licenseKey: plan.key, plugins: plan.plugins ?? undefined }).catch((e) => setErr(e instanceof Error ? e.message : String(e)));
   };
   useEffect(() => {
     const off = api.onProgress(setP);
@@ -307,7 +331,7 @@ function Done({ info }: { info: ShellInfo | null }) {
 function Wizard() {
   const [info, setInfo] = useState<ShellInfo | null>(null);
   const [step, setStep] = useState<StepId>("welcome");
-  const [plan, setPlan] = useState<Plan>({ key: null, installDir: "", channel: "stable" });
+  const [plan, setPlan] = useState<Plan>({ key: null, installDir: "", channel: "stable", plugins: null });
   useEffect(() => {
     void api.info().then((i) => {
       setInfo(i);
@@ -325,6 +349,7 @@ function Wizard() {
       {step === "github" && <GitHub plan={plan} info={info} next={next} back={back} toKey={() => go("key")} />}
       {step === "where" && <Where plan={plan} setPlan={setPlan} next={next} back={back} />}
       {step === "claude" && <Claude next={next} back={back} />}
+      {step === "plugins" && <Plugins plan={plan} setPlan={setPlan} next={next} back={back} />}
       {step === "install" && <Install plan={plan} next={next} />}
       {step === "done" && <Done info={info} />}
     </Shell>

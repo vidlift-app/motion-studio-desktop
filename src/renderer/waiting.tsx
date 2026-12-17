@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import type { ShellStatus } from "../shared/types";
 import mark from "./mark.png";
 import "./styles.css";
+import './scrollbars';
 
 function Waiting() {
   const [s, setS] = useState<ShellStatus>({ mode: "starting", message: "Starting Motion Studio Pro X", log: [] });

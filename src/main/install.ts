@@ -149,8 +149,8 @@ export class Installer {
     if (installed && (await exists(this.l.boot))) return this.row("release", { state: "done", text: "Already here" });
     this.row("release", { state: "running", text: "Reading the release list" });
     const catalog = await this.again("release", "Reading the release list", () => fetchCatalog(this.accounts.token));
-    const got = forInstall(catalog, this.plan.channel);
-    if (!got) throw new Final("No Motion Studio Pro X release is published yet.");
+    const got = forInstall(catalog, this.plan.channel, this.accounts.login);
+    if (!got) throw new Final("Motion Studio Pro X isn't out for every member yet: it's in Beta, for invited testers.");
     const entry = got.entry;
     if (got.channel !== this.plan.channel) this.log("Stable has no release yet: installing the Beta, which then gets Beta updates");
     this.channel = got.channel;
@@ -181,6 +181,8 @@ export class Installer {
     if (!(await exists(path.join(user, "machine-id")))) await fs.writeFile(path.join(user, "machine-id"), a.machineId);
     else await machineId(user);
     await fs.writeFile(path.join(user, "update-channel.json"), JSON.stringify({ channel: this.channel }, null, 2));
+    // the plugins the member ticked: the studio installs them at its first start (studio/plugin_store.py, _seed)
+    if (Array.isArray(this.plan.plugins)) await fs.writeFile(path.join(user, "plugins-choice.json"), JSON.stringify({ chosen: this.plan.plugins }, null, 2));
     const said = [a.login ? `GitHub ${a.login}` : null, a.licenseKey ? "licence key" : null, `${this.channel === "beta" ? "Beta" : "Stable"} updates`];
     this.row("accounts", { state: "done", text: said.filter(Boolean).join(" · ") });
   }

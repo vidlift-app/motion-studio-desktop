@@ -42,6 +42,7 @@ const api: MotionStudioApi = {
   claudeSignIn: () => call("claudeSignIn"),
   onClaude: channel<ClaudeStatus>("claude"),
   install: (plan) => call("install", plan),
+  plugins: (channel) => call("plugins", channel),
   onProgress: channel<InstallProgress>("progress"),
   finish: (opts) => call("finish", opts),
   onShellStatus: channel<ShellStatus>("shell-status"),

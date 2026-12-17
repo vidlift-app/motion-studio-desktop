@@ -25,7 +25,7 @@ const lines = [
   "// Written by scripts/constants.mjs from studio/release.json and studio/runtime/runtime.json. Don't edit by hand.",
   "",
   `export const RELEASES_REPO = ${JSON.stringify(rel.repo)};`,
-  `export const CATALOG = ${JSON.stringify(rel.catalog)};`,
+  `export const CATALOG = ${JSON.stringify((rel.repo_folder || "") + rel.catalog)};`,
   `export const RELEASE_PUBLIC_KEY = ${JSON.stringify(rel.public_key)};`,
   `export const GITHUB_CLIENT_ID = ${JSON.stringify(rel.github_app_client_id)};`,
   `export const LICENSE_SERVER_DEFAULT = ${JSON.stringify(rel.license_server)};`,

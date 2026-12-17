@@ -7,6 +7,7 @@ const { app, BrowserWindow, Menu, Notification, Tray, dialog, nativeImage, shell
 // now has a productName for the installer, which would otherwise move it to "Motion Studio Pro X".
 app.setPath("userData", require("node:path").join(app.getPath("appData"), "motion-studio-pro-x-desktop"));
 const { spawn, spawnSync } = require("node:child_process");
+const fs = require("node:fs");
 const http = require("node:http");
 const net = require("node:net");
 const path = require("node:path");
@@ -76,16 +77,63 @@ function show() {
   win.focus();
 }
 
+// Windows: the taskbar takes a window's icon from the Start-menu shortcut that carries the app's id. Without one, this
+// dev app (electron.exe under our own id) shows Electron's atom, so it keeps a shortcut of its own, with the green X.
+// It also starts the app from the Start menu. Members' installs get theirs from the installer.
+function startMenuShortcut() {
+  if (process.platform !== "win32") return;
+  const lnk = path.join(app.getPath("appData"), "Microsoft", "Windows", "Start Menu", "Programs", "Motion Studio Pro X (dev).lnk");
+  const want = { target: process.execPath, args: `"${__dirname}"`, cwd: __dirname, icon: path.join(ICONS, "app.ico"), iconIndex: 0,
+                 appUserModelId: "com.motionstudio.prox", description: "Motion Studio Pro X" };
+  try {
+    const have = fs.existsSync(lnk) ? shell.readShortcutLink(lnk) : null;
+    if (have && have.target === want.target && have.icon === want.icon && have.appUserModelId === want.appUserModelId) return;
+    shell.writeShortcutLink(lnk, have ? "replace" : "create", want);
+  } catch { /* the taskbar keeps Electron's icon */ }
+}
+
+// Zoom, as in the member's app (src/main/main.ts zoomKeys; keep the two alike). Electron's default menu here zooms in on
+// Ctrl + Shift + = only, so plain Ctrl + = / Ctrl + + did nothing: the keys are handled here instead, in a browser's steps,
+// remembered in zoom.json, and the studio page shows the new level for a moment (web/src/components/Zoom.jsx).
+const ZOOM_STEPS = [0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+const ZOOM_FILE = () => path.join(app.getPath("userData"), "zoom.json");
+
+function zoomKeys(wc) {
+  const apply = (factor) => {
+    wc.setZoomFactor(factor);
+    try { fs.writeFileSync(ZOOM_FILE(), JSON.stringify({ zoom: factor })); } catch { /* remembered next time, maybe */ }
+    wc.executeJavaScript(`window.dispatchEvent(new CustomEvent("mspx-zoom", { detail: ${Math.round(factor * 100)} }))`).catch(() => {});
+  };
+  const step = (dir) => {
+    const now = wc.getZoomFactor();
+    const next = dir > 0 ? ZOOM_STEPS.find((f) => f > now + 0.001) : [...ZOOM_STEPS].reverse().find((f) => f < now - 0.001);
+    apply(next ?? now);
+  };
+  wc.on("before-input-event", (e, input) => {
+    if (input.type !== "keyDown" || !(input.control || input.meta) || input.alt) return;
+    if (input.key === "=" || input.key === "+") { e.preventDefault(); step(1); }
+    else if (input.key === "-" || input.key === "_") { e.preventDefault(); step(-1); }
+    else if (input.key === "0") { e.preventDefault(); apply(1); }
+  });
+  wc.on("zoom-changed", (_e, dir) => step(dir === "in" ? 1 : -1));
+  wc.on("did-finish-load", () => {
+    let z = 1;
+    try { z = JSON.parse(fs.readFileSync(ZOOM_FILE(), "utf8")).zoom || 1; } catch { /* first start */ }
+    if (Math.abs(z - wc.getZoomFactor()) > 0.001) wc.setZoomFactor(z);
+  });
+}
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1600, height: 960, minWidth: 1100, minHeight: 700, show: false, title: "Motion Studio Pro X", icon: path.join(ICONS, "app.png"),
     backgroundColor: "#0a0c0b", autoHideMenuBar: true, titleBarStyle: "hidden", titleBarOverlay: { color: "#00000000", symbolColor: "#cdd6d0", height: 46 },
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, autoplayPolicy: 'no-user-gesture-required' },   // template previews play with sound on hover
   });
   win.once("ready-to-show", () => win.show());
   win.loadURL(`${URL_HOME}?desktop=1`);
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: "deny" }; });  // links open in the browser
   win.webContents.on("will-navigate", (e, url) => { if (!url.startsWith(URL_HOME)) { e.preventDefault(); shell.openExternal(url); } });
+  zoomKeys(win.webContents);
   win.on("close", (e) => {
     if (quitting) return;
     e.preventDefault();
@@ -173,6 +221,7 @@ else {
   app.on("window-all-closed", () => {});          // the tray keeps the app alive
   app.on("before-quit", () => { quitting = true; stopServer(); });
   app.whenReady().then(async () => {
+    startMenuShortcut();
     tray = new Tray(nativeImage.createFromPath(path.join(ICONS, "tray.png")));
     tray.on("click", show);
     refreshTray();

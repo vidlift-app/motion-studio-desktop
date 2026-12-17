@@ -1,7 +1,7 @@
 // Written by scripts/constants.mjs from studio/release.json and studio/runtime/runtime.json. Don't edit by hand.
 
-export const RELEASES_REPO = "vidlift-app/motion-studio-releases";
-export const CATALOG = "catalog.json";
+export const RELEASES_REPO = "vidlift-app/vidlift-releases";
+export const CATALOG = "motion-studio/catalog.json";
 export const RELEASE_PUBLIC_KEY = "C9QQjY0xL0o+PPWr6QPnI8AqiHNobLNDlmjVi/udh5M=";
 export const GITHUB_CLIENT_ID = "Iv23liJQbS4wqBXJEMDe";
 export const LICENSE_SERVER_DEFAULT = "https://license.vidlift.io";

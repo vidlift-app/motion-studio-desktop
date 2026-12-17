@@ -2,7 +2,7 @@
   "name": "motion-studio-pro-x-desktop",
   "productName": "Motion Studio Pro X",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Motion Studio Pro X's desktop app: its window, tray and install wizard.",
   "author": "YTA Insiders",
   "main": "main.cjs",

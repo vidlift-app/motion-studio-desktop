@@ -8,6 +8,8 @@ export interface ShellState {
   githubLogin: string | null;
   channel: "stable" | "beta";
   windowBounds: { x: number; y: number; width: number; height: number; maximized: boolean } | null;
+  /** The studio window's zoom (Ctrl/Cmd + = - 0), 1 = 100%. */
+  zoom?: number;
 }
 
 export interface ShellInfo {
@@ -68,6 +70,15 @@ export interface InstallPlan {
   installDir: string;
   channel: "stable" | "beta";
   licenseKey: string | null;
+  /** the plugins the member ticked (ids); the studio installs them at its first start */
+  plugins?: string[];
+}
+
+export interface PluginChoice {
+  id: string;
+  name: string;
+  line: string;
+  recommended: boolean;
 }
 
 export interface StepRow {
@@ -105,6 +116,7 @@ export interface MotionStudioApi {
   claudeSignIn(): Promise<ClaudeStatus>;
   onClaude(cb: (s: ClaudeStatus) => void): () => void;
   install(plan: InstallPlan): Promise<void>;
+  plugins(channel: "stable" | "beta"): Promise<PluginChoice[]>;
   onProgress(cb: (p: InstallProgress) => void): () => void;
   finish(opts: { openAtLogin: boolean }): Promise<void>;
   onShellStatus(cb: (s: ShellStatus) => void): () => void;

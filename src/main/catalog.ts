@@ -45,8 +45,10 @@ function parse(data: Buffer, sig: string, publicKey: string): Catalog {
 
 export async function fetchCatalog(token: string | null, publicKey = RELEASE_PUBLIC_KEY): Promise<Catalog> {
   if (TEST_RELEASES) {
-    const data = await fs.readFile(path.join(TEST_RELEASES, CATALOG));
-    const sig = await fs.readFile(path.join(TEST_RELEASES, `${CATALOG}.sig`), "utf-8");
+    // A rehearsal folder keeps the plain names; CATALOG may carry the app's folder in the releases repo
+    const name = path.basename(CATALOG);
+    const data = await fs.readFile(path.join(TEST_RELEASES, name));
+    const sig = await fs.readFile(path.join(TEST_RELEASES, `${name}.sig`), "utf-8");
     return parse(data, sig, publicKey);
   }
   const base = `${GITHUB_API}/repos/${RELEASES_REPO}/contents/`;
@@ -56,7 +58,7 @@ export async function fetchCatalog(token: string | null, publicKey = RELEASE_PUB
   ]);
   if ([401, 403, 404].includes(body.status)) {
     throw new NoAccess(
-      "This GitHub account can't see Motion Studio Pro X's releases yet. Accept the invite in your email " +
+      "This GitHub account can't see the releases yet. Accept your VidLift GitHub invite in your email " +
         "(it comes from GitHub, sent by YTA Insiders), or sign in with the GitHub account you connected, then try again.",
     );
   }
@@ -87,9 +89,27 @@ export function latest(catalog: Catalog, channel: string): Entry | null {
   return stable;
 }
 
+/** How the catalog names an invited Beta tester: a hash of the GitHub login (studio/updates.py invite_id). */
+export function inviteId(login: string): string {
+  return createHash("sha256").update(`mspx-beta:${login.trim().toLowerCase()}`).digest("hex");
+}
+
+/** Beta is by invitation, as VidLift's (2026-12-17): with the signed `beta_invites` list, an invited login installs and
+ *  follows Beta and every other Stable. A catalog without the list keeps the member's choice (older releases). */
+export function channelFor(catalog: Catalog, login: string | null | undefined, chosen: string): "stable" | "beta" {
+  const ids = catalog.beta_invites as string[] | undefined;
+  if (!Array.isArray(ids)) return chosen === "beta" ? "beta" : "stable";
+  return login && ids.includes(inviteId(login)) ? "beta" : "stable";
+}
+
 /** What a first install gets: the channel's core or, while Stable has nothing yet (the first Betas, for testers), the
- *  newest Beta, and that install then follows Beta. */
-export function forInstall(catalog: Catalog, channel: string): { entry: Entry; channel: "stable" | "beta" } | null {
+ *  newest Beta, and that install then follows Beta. With the invite list, only an invited login gets a Beta. */
+export function forInstall(catalog: Catalog, chosen: string, login?: string | null): { entry: Entry; channel: "stable" | "beta" } | null {
+  const channel = channelFor(catalog, login, chosen);
+  if (Array.isArray(catalog.beta_invites) && channel === "stable") {
+    const stable = latest(catalog, "stable");
+    return stable ? { entry: stable, channel: "stable" } : null;
+  }
   const own = latest(catalog, channel);
   if (own) return { entry: own, channel: channel === "beta" ? "beta" : "stable" };
   const beta = latest(catalog, "beta");
